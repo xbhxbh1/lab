@@ -1,171 +1,233 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Text;
 using System.IO;
-using System.Text.Json;
-using System.Security.Cryptography;
-using AniTracker.Models;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using Newtonsoft.Json;
 
 namespace AniTrackerG
 {
+    public class User
+    {
+        public Guid Id { get; set; }
+        public string Username { get; set; }
+        public string PasswordHash { get; set; }
+    }
+
+    public class Review
+    {
+        public Guid Id { get; set; }
+        public Guid UserId { get; set; }
+        public string AnimeTitle { get; set; }
+        public int Score { get; set; }
+        public string Status { get; set; }
+        public string Content { get; set; }
+        public int WatchedEpisodes { get; set; } // Кількість переглянутих серій
+        public int TotalEpisodes { get; set; }   // Всього серій в аніме
+        public DateTime CreatedAt { get; set; }
+    }
+
     class Program
     {
-        private const string UsersDbPath = "users.json";
-        private const string ReviewsDbPath = "reviews.json";
-
-        private static List<User> allUsers = new List<User>();
-        private static List<Review> allReviews = new List<Review>();
+        static string usersFilePath = "users.json";
+        static string reviewsFilePath = "reviews.json";
+        static User currentUser = null;
 
         static void Main(string[] args)
         {
             Console.OutputEncoding = Encoding.UTF8;
             Console.InputEncoding = Encoding.UTF8;
 
-            LoadData();
-
-            // Создаем каталог (в старом стиле C# 7.3)
-            List<MediaTitle> catalog = new List<MediaTitle>();
-            catalog.Add(new MediaTitle("Mushoku Tensei", "Аніме", 24, new Studio("Studio Bind")));
-            catalog.Add(new MediaTitle("Jujutsu Kaisen", "Аніме", 47, new Studio("MAPPA")));
-            catalog.Add(new MediaTitle("Bleach", "Аніме", 366, new Studio("Pierrot")));
-
-            User currentUser = null;
-
             while (true)
             {
-                Console.WriteLine("\n==================================");
+                Console.Clear();
+                Console.WriteLine("=== AniTrackerG ===");
+
                 if (currentUser == null)
                 {
-                    Console.WriteLine("1. Увійти (Логін)");
-                    Console.WriteLine("2. Зареєструватися");
-                }
-                else
-                {
-                    Console.WriteLine("[Профіль: " + currentUser.Username + "]");
-                    Console.WriteLine("1. Каталог аніме");
-                    Console.WriteLine("2. Мій список");
-                    Console.WriteLine("3. Додати аніме до себе");
-                    Console.WriteLine("4. Відмітити прогрес (+1)");
-                    Console.WriteLine("5. Написати відгук");
-                    Console.WriteLine("6. Переглянути всі відгуки");
-                    Console.WriteLine("7. Вийти з акаунту");
-                }
-                
-                Console.WriteLine("0. Вихід з програми");
-                Console.Write("\nОберіть дію: ");
-                string choice = Console.ReadLine();
+                    Console.WriteLine("1. Вхід\n2. Реєстрація\n3. Вихід");
+                    Console.Write("Оберіть дію: ");
+                    string choice = Console.ReadLine();
 
-                if (choice == "0") { SaveData(); break; }
-if (currentUser == null)
-                {
-                    if (choice == "1") Login(ref currentUser);
+                    if (choice == "1") Login();
                     else if (choice == "2") Register();
+                    else if (choice == "3") break;
                 }
                 else
                 {
-                    if (choice == "1")
-                    {
-                        for (int i = 0; i < catalog.Count; i++) 
-                            Console.WriteLine((i + 1) + ". " + catalog[i].ToString());
-                    }
-                    else if (choice == "2")
-                    {
-                        if (currentUser.PersonalList.Count == 0) Console.WriteLine("Список порожній.");
-                        foreach (var entry in currentUser.PersonalList) Console.WriteLine(entry.ToString());
-                    }
-                    else if (choice == "3") AddAnimeToUser(currentUser, catalog);
-                    else if (choice == "4") UpdateProgress(currentUser);
-                    else if (choice == "5") WriteReview(currentUser, catalog);
-                    else if (choice == "6") ShowReviews();
-                    else if (choice == "7") { currentUser = null; Console.WriteLine("Ви вийшли."); }
+                    Console.WriteLine($"Користувач: {currentUser.Username}");
+                    Console.WriteLine("1. Додати аніме та відгук");
+                    Console.WriteLine("2. Мій список та прогрес");
+                    Console.WriteLine("3. Оновити кількість серій");
+                    Console.WriteLine("4. Пошук аніме");
+                    Console.WriteLine("5. Вийти");
+                    Console.Write("Оберіть дію: ");
+                    string choice = Console.ReadLine();
+
+                    if (choice == "1") AddReview();
+                    else if (choice == "2") ShowReviews();
+                    else if (choice == "3") UpdateProgress();
+                    else if (choice == "4") SearchAnime();
+                    else if (choice == "5") currentUser = null;
                 }
             }
         }
 
-        static void WriteReview(User user, List<MediaTitle> catalog)
+        static void AddReview()
         {
-            Console.WriteLine("\nЯке аніме хочете прокоментувати?");
-            for (int i = 0; i < catalog.Count; i++) Console.WriteLine((i + 1) + ". " + catalog[i].TitleName);
-            
-            int index;
-            if (int.TryParse(Console.ReadLine(), out index) && index > 0 && index <= catalog.Count)
-            {
-                Console.WriteLine("Введіть текст вашого відгуку:");
-                string content = Console.ReadLine();
+            Console.Clear();
+            Console.WriteLine("--- Додавання аніме ---");
+            Console.Write("Назва аніме: ");
+            string title = Console.ReadLine();
 
-                Review newReview = new Review(user, catalog[index - 1], content);
-                allReviews.Add(newReview);
-                SaveData();
-                Console.WriteLine("=> Відгук успішно опубліковано!");
+            if (string.IsNullOrWhiteSpace(title))
+            {
+                Console.WriteLine("Назва не може бути порожньою.");
+                Console.ReadKey(); return;
             }
-            else Console.WriteLine("=> Помилка вибору.");
+
+            Console.Write("Всього серій в аніме: ");
+            int.TryParse(Console.ReadLine(), out int total);
+
+            Console.Write("Скільки серій вже переглянуто: ");
+            int.TryParse(Console.ReadLine(), out int watched);
+
+            if (watched > total)
+            {
+                Console.WriteLine("Помилка: переглянутих серій не може бути більше, ніж всього.");
+                Console.ReadKey(); return;
+            }
+
+            Console.Write("Оцінка (0-10): ");
+            if (!int.TryParse(Console.ReadLine(), out int score) || score < 0 || score > 10)
+            {
+                Console.WriteLine("Помилка: оцінка має бути від 0 до 10.");
+                Console.ReadKey(); return;
+            }
+
+            Console.Write("Статус (Дивлюсь, Завершено, У планах): ");
+            string status = Console.ReadLine();
+
+            Console.Write("Текст відгуку: ");
+            string content = Console.ReadLine();
+
+            var reviews = LoadData<Review>(reviewsFilePath);
+            reviews.Add(new Review
+            {
+                Id = Guid.NewGuid(),
+                UserId = currentUser.Id,
+                AnimeTitle = title,
+                Score = score,
+                Status = status,
+                Content = content,
+                WatchedEpisodes = watched,
+                TotalEpisodes = total,
+                CreatedAt = DateTime.Now
+            });
+
+            SaveData(reviewsFilePath, reviews);
+            Console.WriteLine("Збережено!");
+            Console.ReadKey();
         }
 
         static void ShowReviews()
         {
-            Console.WriteLine("\n=== ВСІ ВІДГУКИ КОРИСТУВАЧІВ ===");
-            if (allReviews.Count == 0) Console.WriteLine("Відгуків ще немає.");
-            foreach (Review rev in allReviews)
+            Console.Clear();
+            var myReviews = LoadData<Review>(reviewsFilePath).Where(r => r.UserId == currentUser.Id).ToList();
+
+            if (!myReviews.Any())
             {
-                Console.WriteLine("[" + rev.CreatedAt.ToString("dd.MM") + "] " + rev.Author.Username + " про '" + rev.Media.TitleName + "':");
-                Console.WriteLine("> " + rev.Content + "\n");
+                Console.WriteLine("Список порожній.");
             }
+            else
+            {
+                foreach (var r in myReviews)
+                {
+                    double percent = r.TotalEpisodes > 0 ? (double)r.WatchedEpisodes / r.TotalEpisodes * 100 : 0;
+                    Console.WriteLine($"\n{r.AnimeTitle} | Прогрес: {r.WatchedEpisodes}/{r.TotalEpisodes} ({percent:F0}%)");
+                    Console.WriteLine($"Оцінка: {r.Score}/10 | Статус: {r.Status}");
+                    Console.WriteLine($"Відгук: {r.Content}");
+                    Console.WriteLine(new string('-', 30));
+                }
+            }
+            Console.ReadKey();
         }
+
+        static void UpdateProgress()
+        {
+            Console.Clear();
+            var reviews = LoadData<Review>(reviewsFilePath);
+            var myReviews = reviews.Where(r => r.UserId == currentUser.Id).ToList();
+
+            if (!myReviews.Any())
+            {
+                Console.WriteLine("Немає аніме для оновлення.");
+                Console.ReadKey(); return;
+            }
+
+            for (int i = 0; i < myReviews.Count; i++)
+                Console.WriteLine($"{i + 1}. {myReviews[i].AnimeTitle} (Зараз: {myReviews[i].WatchedEpisodes}/{myReviews[i].TotalEpisodes})");
+
+            Console.Write("\nОберіть номер аніме: ");
+            if (int.TryParse(Console.ReadLine(), out int idx) && idx > 0 && idx <= myReviews.Count)
+            {
+                Console.Write("Нова кількість переглянутих серій: ");
+                if (int.TryParse(Console.ReadLine(), out int newWatched) && newWatched <= myReviews[idx - 1].TotalEpisodes)
+                {
+                    myReviews[idx - 1].WatchedEpisodes = newWatched;
+                    SaveData(reviewsFilePath, reviews);
+                    Console.WriteLine("Прогрес оновлено!");
+                }
+                else
+                {
+                    Console.WriteLine("Помилка у кількості серій.");
+                }
+            }
+            Console.ReadKey();
+        }
+
+        static void SearchAnime()
+        {
+            Console.Clear();
+            Console.Write("Введіть назву для пошуку: ");
+            string query = Console.ReadLine();
+            var results = LoadData<Review>(reviewsFilePath)
+                .Where(r => r.UserId == currentUser.Id && r.AnimeTitle.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0);
+
+            foreach (var r in results)
+                Console.WriteLine($"- {r.AnimeTitle} ({r.WatchedEpisodes}/{r.TotalEpisodes} еп., Оцінка: {r.Score})");
+
+            Console.ReadKey();
+        }
+
+        // --- Стандартні методи (Auth, Hash, Save/Load) ---
 
         static void Register()
         {
-            Console.Write("Нікнейм: "); string name = Console.ReadLine();
-            Console.Write("Email: "); string email = Console.ReadLine();
-            Console.Write("Пароль: "); string pass = Console.ReadLine();
+            Console.Clear();
+            Console.Write("Логін: ");
+            string login = Console.ReadLine();
+            if (string.IsNullOrWhiteSpace(login) || !login.All(char.IsLetterOrDigit)) return;
 
-            allUsers.Add(new User(name, email, HashPassword(pass)));
-            SaveData();
-            Console.WriteLine("=> Готово! Тепер увійдіть.");
+            var users = LoadData<User>(usersFilePath);
+            if (users.Any(u => u.Username.Equals(login, StringComparison.OrdinalIgnoreCase))) return;
+
+            Console.Write("Пароль: ");
+            string password = Console.ReadLine();
+
+            users.Add(new User { Id = Guid.NewGuid(), Username = login, PasswordHash = HashPassword(password) });
+            SaveData(usersFilePath, users);
+            Console.WriteLine("Успіх!"); Console.ReadKey();
         }
 
-        static void Login(ref User currentUser)
+        static void Login()
         {
-            Console.Write("Email: "); string email = Console.ReadLine();
-            Console.Write("Пароль: "); string pass = Console.ReadLine();
-            string hash = HashPassword(pass);
-
-            foreach (User user in allUsers)
-            {
-                if (user.Email == email && user.PasswordHash == hash)
-                {
-                    currentUser = user;
-                    Console.WriteLine("=> Привіт, " + currentUser.Username + "!");
-                    return;
-                }
-            }
-            Console.WriteLine("=> Помилка входу.");
-        }
-
-        static void AddAnimeToUser(User user, List<MediaTitle> catalog)
-        {
-            Console.Write("Номер аніме з каталогу: ");
-            int idx;
-            if (int.TryParse(Console.ReadLine(), out idx) && idx > 0 && idx <= catalog.Count)
-            {
-                user.AddToList(new ListEntry(catalog[idx - 1], "Дивлюсь"));
-                SaveData();
-                Console.WriteLine("=> Додано!");
-            }
-        }
-static void UpdateProgress(User user)
-        {
-            for (int i = 0; i < user.PersonalList.Count; i++) 
-                Console.WriteLine((i + 1) + ". " + user.PersonalList[i].ToString());
-            
-            Console.Write("Оберіть номер для +1 серії: ");
-            int idx;
-            if (int.TryParse(Console.ReadLine(), out idx) && idx > 0 && idx <= user.PersonalList.Count)
-            {
-                user.PersonalList[idx - 1].IncrementProgress();
-                SaveData();
-                Console.WriteLine("=> Оновлено!");
-            }
+            Console.Clear();
+            Console.Write("Логін: "); string l = Console.ReadLine();
+            Console.Write("Пароль: "); string p = HashPassword(Console.ReadLine());
+            currentUser = LoadData<User>(usersFilePath).FirstOrDefault(u => u.Username.Equals(l, StringComparison.OrdinalIgnoreCase) && u.PasswordHash == p);
+            if (currentUser == null) { Console.WriteLine("Помилка!"); Console.ReadKey(); }
         }
 
         static string HashPassword(string password)
@@ -173,34 +235,11 @@ static void UpdateProgress(User user)
             using (SHA256 sha256 = SHA256.Create())
             {
                 byte[] bytes = sha256.ComputeHash(Encoding.UTF8.GetBytes(password));
-                StringBuilder sb = new StringBuilder();
-                foreach (byte b in bytes) sb.Append(b.ToString("x2"));
-                return sb.ToString();
+                return string.Concat(bytes.Select(b => b.ToString("x2")));
             }
         }
 
-        static void SaveData()
-        {
-            JsonSerializerOptions options = new JsonSerializerOptions();
-            options.WriteIndented = true;
-            File.WriteAllText(UsersDbPath, JsonSerializer.Serialize(allUsers, options));
-            File.WriteAllText(ReviewsDbPath, JsonSerializer.Serialize(allReviews, options));
-        }
-
-        static void LoadData()
-        {
-            if (File.Exists(UsersDbPath)) 
-            {
-                string json = File.ReadAllText(UsersDbPath);
-                allUsers = JsonSerializer.Deserialize<List<User>>(json);
-                if (allUsers == null) allUsers = new List<User>();
-            }
-            if (File.Exists(ReviewsDbPath)) 
-            {
-                string json = File.ReadAllText(ReviewsDbPath);
-                allReviews = JsonSerializer.Deserialize<List<Review>>(json);
-                if (allReviews == null) allReviews = new List<Review>();
-            }
-        }
+        static void SaveData<T>(string filePath, List<T> data) => File.WriteAllText(filePath, JsonConvert.SerializeObject(data, Formatting.Indented));
+        static List<T> LoadData<T>(string filePath) => File.Exists(filePath) ? JsonConvert.DeserializeObject<List<T>>(File.ReadAllText(filePath)) ?? new List<T>() : new List<T>();
     }
 }
